@@ -2,6 +2,7 @@ name: PostgreSQL image
 
 on:
   pull_request:
+    paths: [Dockerfile, .dockerignore, integration.py, "example/**", .github/workflows/postgres.yml]
   schedule:
     - cron: "32 3 * * 2"
   workflow_dispatch:
@@ -126,15 +127,34 @@ jobs:
           status=$(manifest_status 19)
           [[ "$status" == 200 || "$status" == 404 ]] || { echo "Cannot read :19, received HTTP $status"; exit 1; }
           echo "ALIAS_STATUS=$status" >> "$GITHUB_ENV"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: postgres-*
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
+      - name: Check image inputs against the published revision
+        id: inputs
+        run: |
+          if [[ "$ALIAS_STATUS" == 200 ]]; then
+            revision=$(docker buildx imagetools inspect "$PACKAGE:19" --format '{{json .Image}}' |
+              jq -er 'select(has("linux/amd64") and has("linux/arm64")) |
+                [.[] | .config.Labels["org.opencontainers.image.revision"]] | unique |
+                select(length == 1) | .[0] | select(test("^[a-f0-9]{64}$"))')
+            # .dockerignore excludes everything except Dockerfile.
+            if git diff --quiet "$revision" HEAD -- Dockerfile .dockerignore; then
+              echo "Skipping release. Image inputs match :19." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            else
+              test "$?" = 1
+            fi
+          fi
+          echo 'changed=true' >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.inputs.outputs.changed == 'true'
+        with:
+          pattern: postgres-*
       - name: Stage both tested platforms by digest
+        if: steps.inputs.outputs.changed == 'true'
         id: stage
         run: |
           candidate="$PACKAGE:build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
@@ -162,6 +182,7 @@ jobs:
               .annotations["org.opencontainers.image.documentation"] == env.IMAGE_DOCS'
           echo "index=$digest" >> "$GITHUB_OUTPUT"
       - name: Attest amd64 SBOM
+        if: steps.inputs.outputs.changed == 'true'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: ${{ env.PACKAGE }}
@@ -170,6 +191,7 @@ jobs:
           push-to-registry: true
           create-storage-record: false
       - name: Attest arm64 SBOM
+        if: steps.inputs.outputs.changed == 'true'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: ${{ env.PACKAGE }}
@@ -178,6 +200,7 @@ jobs:
           push-to-registry: true
           create-storage-record: false
       - name: Attest the multi-platform manifest with GitHub OIDC
+        if: steps.inputs.outputs.changed == 'true'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: ${{ env.PACKAGE }}
@@ -185,6 +208,7 @@ jobs:
           push-to-registry: true
           create-storage-record: false
       - name: Publish the version and only advance the major alias
+        if: steps.inputs.outputs.changed == 'true'
         env:
           DIGEST: ${{ steps.stage.outputs.index }}
         run: |
