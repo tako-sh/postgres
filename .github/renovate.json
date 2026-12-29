@@ -1,0 +1,70 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "timezone": "Asia/Tokyo",
+  "schedule": [
+    "before 6am on monday"
+  ],
+  "labels": [
+    "dependencies"
+  ],
+  "extends": [
+    "config:best-practices"
+  ],
+  "automerge": false,
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/postgres\\.yml$/"
+      ],
+      "matchStrings": [
+        "TRIVY: (?<depName>aquasec/trivy):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    }
+  ],
+  "packageRules": [
+    {
+      "matchFileNames": [
+        "Dockerfile"
+      ],
+      "matchDatasources": [
+        "deb"
+      ],
+      "registryUrls": [
+        "https://archive.ubuntu.com/ubuntu?suite=resolute&components=main,universe&binaryArch=amd64",
+        "https://archive.ubuntu.com/ubuntu?suite=resolute-updates&components=main,universe&binaryArch=amd64",
+        "https://security.ubuntu.com/ubuntu?suite=resolute-security&components=main,universe&binaryArch=amd64"
+      ]
+    },
+    {
+      "matchFileNames": [
+        "Dockerfile"
+      ],
+      "matchDatasources": [
+        "deb"
+      ],
+      "matchPackageNames": [
+        "patroni",
+        "pgbackrest",
+        "postgresql-19",
+        "postgresql-common"
+      ],
+      "registryUrls": [
+        "https://apt.postgresql.org/pub/repos/apt?suite=resolute-pgdg&components=main&binaryArch=amd64"
+      ]
+    },
+    {
+      "matchFileNames": [
+        "Dockerfile"
+      ],
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "ubuntu"
+      ],
+      "allowedVersions": "/^26[.]04$/"
+    }
+  ]
+}
